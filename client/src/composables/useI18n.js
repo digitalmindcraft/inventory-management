@@ -114,6 +114,13 @@ export function useI18n() {
     return warehouseName
   }
 
+  const formatCurrency = (value) => {
+    if (currentCurrency.value === 'JPY') {
+      return '¥' + Math.round(value).toLocaleString()
+    }
+    return value.toLocaleString('en-US', { style: 'currency', currency: 'USD' })
+  }
+
   return {
     t,
     setLocale,
@@ -123,6 +130,7 @@ export function useI18n() {
     localeName,
     translateProductName,
     translateCustomerName,
-    translateWarehouse
+    translateWarehouse,
+    formatCurrency
   }
 }

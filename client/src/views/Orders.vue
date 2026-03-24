@@ -8,6 +8,53 @@
     <div v-if="loading" class="loading">{{ t('common.loading') }}</div>
     <div v-else-if="error" class="error">{{ error }}</div>
     <div v-else>
+      <!-- Submitted Restock Orders section -->
+      <div class="card restock-orders-section">
+        <div class="section-header">
+          <h3>Submitted Restock Orders <span class="count-badge">{{ restockOrders.length }}</span></h3>
+        </div>
+        <div v-if="restockLoading" class="loading-small">Loading...</div>
+        <div v-else-if="restockOrders.length === 0" class="empty-restock">
+          No restock orders submitted yet.
+        </div>
+        <div v-else class="table-container">
+          <table class="restock-orders-table">
+            <thead>
+              <tr>
+                <th>Order Number</th>
+                <th>Submitted</th>
+                <th>Items</th>
+                <th>Budget Used</th>
+                <th>Expected Delivery</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="order in restockOrders" :key="order.id">
+                <td class="order-num">{{ order.order_number }}</td>
+                <td>{{ formatDate(order.submitted_date) }}</td>
+                <td style="position: relative;">
+                  <details class="items-details">
+                    <summary>{{ order.items.length }} item{{ order.items.length !== 1 ? 's' : '' }}</summary>
+                    <div class="items-dropdown">
+                      <div v-for="item in order.items" :key="item.sku" class="item-row">
+                        <span class="item-sku">{{ item.sku }}</span>
+                        <span class="item-name">{{ item.name }}</span>
+                        <span class="item-qty">Qty: {{ item.quantity_ordered.toLocaleString() }}</span>
+                        <span class="item-total">{{ formatCurrency(item.line_total) }}</span>
+                      </div>
+                    </div>
+                  </details>
+                </td>
+                <td class="budget-cell">{{ formatCurrency(order.budget_used) }}</td>
+                <td>{{ formatDate(order.expected_delivery) }}</td>
+                <td><span class="badge badge-info">Submitted</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       <div class="stats-grid">
         <div class="stat-card success">
           <div class="stat-label">{{ t('status.delivered') }}</div>
@@ -87,7 +134,7 @@ import { useI18n } from '../composables/useI18n'
 export default {
   name: 'Orders',
   setup() {
-    const { t, currentCurrency, translateProductName, translateCustomerName } = useI18n()
+    const { t, currentCurrency, translateProductName, translateCustomerName, formatCurrency } = useI18n()
 
     const currencySymbol = computed(() => {
       return currentCurrency.value === 'JPY' ? '¥' : '$'
@@ -95,6 +142,8 @@ export default {
     const loading = ref(true)
     const error = ref(null)
     const orders = ref([])
+    const restockOrders = ref([])
+    const restockLoading = ref(false)
 
     // Use shared filters
     const {
@@ -121,6 +170,17 @@ export default {
         error.value = 'Failed to load orders: ' + err.message
       } finally {
         loading.value = false
+      }
+    }
+
+    const loadRestockOrders = async () => {
+      try {
+        restockLoading.value = true
+        restockOrders.value = await api.getRestockOrders()
+      } catch (err) {
+        // silent fail — section shows empty
+      } finally {
+        restockLoading.value = false
       }
     }
 
@@ -153,16 +213,22 @@ export default {
       })
     }
 
-    onMounted(loadOrders)
+    onMounted(() => {
+      loadOrders()
+      loadRestockOrders()
+    })
 
     return {
       t,
       loading,
       error,
       orders,
+      restockOrders,
+      restockLoading,
       getOrdersByStatus,
       getOrderStatusClass,
       formatDate,
+      formatCurrency,
       currencySymbol,
       translateProductName,
       translateCustomerName
@@ -275,5 +341,152 @@ export default {
 .item-meta {
   font-size: 0.813rem;
   color: #64748b;
+}
+
+/* Restock Orders Section */
+.restock-orders-section {
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 12px;
+  padding: 24px;
+  margin-bottom: 24px;
+}
+
+.section-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.section-header h3 {
+  font-size: 1rem;
+  font-weight: 600;
+  color: #f8fafc;
+  margin: 0;
+}
+
+.count-badge {
+  background: #334155;
+  color: #94a3b8;
+  font-size: 0.75rem;
+  padding: 1px 8px;
+  border-radius: 10px;
+  font-weight: 600;
+}
+
+.loading-small {
+  color: #64748b;
+  font-size: 0.875rem;
+  padding: 12px 0;
+}
+
+.empty-restock {
+  color: #64748b;
+  font-size: 0.875rem;
+  padding: 12px 0;
+}
+
+.restock-orders-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.restock-orders-table th {
+  text-align: left;
+  padding: 0.5rem 0.75rem;
+  font-weight: 600;
+  color: #475569;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.restock-orders-table td {
+  padding: 0.5rem 0.75rem;
+  border-top: 1px solid #334155;
+  color: #e2e8f0;
+  font-size: 0.875rem;
+}
+
+.order-num {
+  font-weight: 600;
+  color: #f8fafc;
+  font-family: monospace;
+}
+
+.budget-cell {
+  font-weight: 600;
+}
+
+.badge-info {
+  background: rgba(59, 130, 246, 0.15);
+  color: #3b82f6;
+}
+
+.items-details summary {
+  cursor: pointer;
+  color: #94a3b8;
+  font-size: 0.875rem;
+  list-style: none;
+  user-select: none;
+}
+
+.items-details summary::before {
+  content: '▶';
+  display: inline-block;
+  margin-right: 6px;
+  transition: transform 0.15s;
+  font-size: 0.625rem;
+}
+
+.items-details[open] summary::before {
+  transform: rotate(90deg);
+}
+
+.items-dropdown {
+  position: absolute;
+  background: #0f172a;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  padding: 8px;
+  z-index: 10;
+  min-width: 360px;
+  margin-top: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+}
+
+.item-row {
+  display: grid;
+  grid-template-columns: 80px 1fr auto auto;
+  gap: 12px;
+  padding: 6px 8px;
+  font-size: 0.813rem;
+  color: #e2e8f0;
+  border-bottom: 1px solid #1e293b;
+}
+
+.item-row:last-child {
+  border-bottom: none;
+}
+
+.item-sku {
+  font-family: monospace;
+  font-weight: 600;
+  color: #f8fafc;
+}
+
+.item-name {
+  color: #94a3b8;
+}
+
+.item-qty {
+  color: #94a3b8;
+}
+
+.item-total {
+  font-weight: 600;
+  color: #f8fafc;
 }
 </style>

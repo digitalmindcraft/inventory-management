@@ -2,7 +2,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from typing import List, Optional
 from pydantic import BaseModel
-from mock_data import inventory_items, orders, demand_forecasts, backlog_items, spending_summary, monthly_spending, category_spending, recent_transactions, purchase_orders
+from datetime import datetime, timedelta
+from mock_data import inventory_items, orders, demand_forecasts, backlog_items, spending_summary, monthly_spending, category_spending, recent_transactions, purchase_orders, restock_orders
 
 app = FastAPI(title="Factory Inventory Management System")
 
@@ -119,6 +120,19 @@ class CreatePurchaseOrderRequest(BaseModel):
     unit_cost: float
     expected_delivery_date: str
     notes: Optional[str] = None
+
+class RestockItem(BaseModel):
+    sku: str
+    name: str
+    demand_gap: int
+    quantity_ordered: int
+    unit_cost: float
+    line_total: float
+    is_partial: bool
+
+class CreateRestockOrderRequest(BaseModel):
+    budget: float
+    items: List[RestockItem]
 
 # API endpoints
 @app.get("/")
@@ -303,6 +317,66 @@ def get_monthly_trends():
     result = list(months.values())
     result.sort(key=lambda x: x['month'])
     return result
+
+@app.get("/api/restock/budget-range")
+def get_restock_budget_range():
+    """Get budget range and restockable items based on demand forecasts"""
+    items = []
+    for forecast in demand_forecasts:
+        demand_gap = forecast["forecasted_demand"] - forecast["current_demand"]
+        if demand_gap <= 0:
+            continue
+        unit_cost = forecast.get("unit_cost", 0)
+        full_restock_cost = round(demand_gap * unit_cost, 2)
+        items.append({
+            "sku": forecast["item_sku"],
+            "name": forecast["item_name"],
+            "current_demand": forecast["current_demand"],
+            "forecasted_demand": forecast["forecasted_demand"],
+            "demand_gap": demand_gap,
+            "unit_cost": unit_cost,
+            "full_restock_cost": full_restock_cost
+        })
+
+    # Sort by demand_gap descending (highest growth first)
+    items.sort(key=lambda x: x["demand_gap"], reverse=True)
+
+    budget_min = min(i["full_restock_cost"] for i in items) if items else 0
+    budget_max = round(sum(i["full_restock_cost"] for i in items), 2)
+
+    return {
+        "min": budget_min,
+        "max": budget_max,
+        "items": items
+    }
+
+
+@app.post("/api/restock/orders")
+def create_restock_order(request: CreateRestockOrderRequest):
+    """Submit a restocking order"""
+    now = datetime.utcnow()
+    order_id = "RST-" + str(len(restock_orders) + 1).zfill(4)
+    budget_used = round(sum(item.line_total for item in request.items), 2)
+
+    order = {
+        "id": order_id,
+        "order_number": order_id,
+        "submitted_date": now.isoformat(),
+        "expected_delivery": (now + timedelta(days=14)).isoformat(),
+        "budget": request.budget,
+        "budget_used": budget_used,
+        "status": "Submitted",
+        "items": [item.dict() for item in request.items]
+    }
+    restock_orders.append(order)
+    return order
+
+
+@app.get("/api/restock/orders")
+def get_restock_orders():
+    """Get all submitted restock orders, most recent first"""
+    return list(reversed(restock_orders))
+
 
 if __name__ == "__main__":
     import uvicorn
